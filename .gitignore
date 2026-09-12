@@ -21,3 +21,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 .fontcache/
+
+# print-fidelity silhouette traces: 8 MB, regenerable in ~15 min with
+# PRINT=1 node scripts/silhouette.mjs — kept out of history until we settle
+# where the renderer reads them from (repo vs R2). Easy to add, hard to remove.
+data/

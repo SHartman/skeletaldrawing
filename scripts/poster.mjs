@@ -27,8 +27,14 @@ import { join } from 'node:path';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > -1 ? process.argv[i + 1] : d; };
 
-const sil = JSON.parse(readFileSync('src/data/silhouettes.json', 'utf8'));
+// Print paths when they exist, web paths otherwise — and say which, loudly, because the difference
+// is invisible on screen and decides whether the outlines facet on paper.
+const PRINT_PATHS = 'data/print-silhouettes.json';
+const usingPrint = existsSync(PRINT_PATHS);
+const sil = JSON.parse(readFileSync(usingPrint ? PRINT_PATHS : 'src/data/silhouettes.json', 'utf8'));
 const human = JSON.parse(readFileSync('src/data/human.json', 'utf8'));
+if (!usingPrint)
+  console.warn('!! using WEB silhouettes — simplified for page weight and visibly faceted in print.\n   Generate the print set first:  PRINT=1 node scripts/silhouette.mjs');
 
 // ---- fonts, cached locally so repeat runs are offline ----
 const FONTS = {
@@ -129,9 +135,16 @@ const out = [];
 const path = (d, fill, opts = '') => out.push(`<path d="${d}" fill="${fill}"${opts}/>`);
 const drawText = (t) => path(t.d, t.fill);
 
-// ---- furniture sizes, in inches, so they read the same at any trim ----
-const EYEBROW = PX(0.13), TITLE = PX(0.42), LEG = PX(0.26), CREDIT = PX(0.13), TICK = PX(0.1);
-const LEAD = 1.34;
+// ---- furniture sizes ----
+// Scaled with the sheet, but not proportionally. Fixed inches read the same everywhere and are right
+// for the credit, yet a 0.42in title on a 39in panorama looks like a caption that wandered onto a
+// poster. Titles want to grow nearly with the sheet; small type wants to grow much less, because it
+// is sized for a reader's eye rather than for the composition. Hence different exponents against a
+// 24in reference, and a floor on the credit so it never drops below legible however small the trim.
+const k = TW_IN / 24;
+const EYEBROW = PX(0.14 * k ** 0.35), TITLE = PX(0.6 * k ** 0.8), LEG = PX(0.3 * k ** 0.45);
+const CREDIT = PX(Math.max(0.12, 0.14 * k ** 0.3)), TICK = PX(0.1 * k ** 0.4);
+const LEAD = 1.3;
 
 const ratio = items.length > 1 ? items[0].lengthM / items[items.length - 1].lengthM : 1;
 const titleStr = items.length > 1
@@ -209,12 +222,17 @@ const painted = scaled.map((d) => {
 });
 
 // ground line + metre ruler (CLAUDE.md §3: the scale travels with the artwork)
+// Label interval picked for ~6 numbers rather than fixed at every 5 m, which left an 8 m ceratosaur
+// sheet with a solitary "5" and a 30 m sauropod with a crowded row.
 const unitPx = PXM, marks = Math.floor(maxSW / unitPx);
+const rawStep = Math.max(1, marks / 6);
+const pow10 = 10 ** Math.floor(Math.log10(rawStep));
+const majorEvery = (rawStep / pow10 < 1.5 ? 1 : rawStep / pow10 < 3 ? 2 : rawStep / pow10 < 7 ? 5 : 10) * pow10;
 const humanW = showHuman ? 1.8 * PXM * (human.w / human.h) : 0;
 const humanX = guideX + PXM * 0.6;
 out.push(`<line x1="${plate.x.toFixed(1)}" y1="${groundY.toFixed(1)}" x2="${(showHuman ? humanX + humanW : guideX).toFixed(1)}" y2="${groundY.toFixed(1)}" stroke="${INK}" stroke-width="${PX(0.012).toFixed(1)}"/>`);
 for (let i = 0; i <= marks; i++) {
-  const x = guideX - i * unitPx, major = i % 5 === 0;
+  const x = guideX - i * unitPx, major = i % majorEvery === 0;
   out.push(`<line x1="${x.toFixed(1)}" y1="${groundY.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(groundY + (major ? TICK : TICK * 0.5)).toFixed(1)}" stroke="${major ? INK : SLATE}" stroke-width="${PX(0.008).toFixed(1)}"/>`);
   if (major && i) { const t = textPath(String(i), 'mono', CREDIT, 0, 0, { fill: MEASURE }); drawText(textPath(String(i), 'mono', CREDIT, x - t.width / 2, groundY + TICK + CREDIT * 1.1, { fill: MEASURE })); }
 }
@@ -232,10 +250,12 @@ if (showHuman) {
 const centreIn = (t, boxX, boxW, y) => drawText({ ...textPath(t.str, t.font, t.size, boxX + (boxW - measure(t.str, t.font, t.size, t.tracking || 0)) / 2, y, { tracking: t.tracking, fill: t.fill }) });
 const headBox = mode === 'stacked' ? { x: safe.x, w: safe.w } : { x: colX, w: safe.w * 0.34 };
 
+// The eyebrow rides with the title rather than pinning to the top of the sheet — left up there it
+// read as a stray header floating above an unrelated block once the content was centred.
 if (mode === 'stacked') {
-  centreIn({ str: EYEBROW_STR, font: 'mono', size: EYEBROW, tracking: 0.22, fill: MEASURE }, headBox.x, headBox.w, safe.y + EYEBROW);
+  centreIn({ str: EYEBROW_STR, font: 'mono', size: EYEBROW, tracking: 0.22, fill: MEASURE }, headBox.x, headBox.w, titleTop - PX(0.16));
 } else {
-  drawText(textPath(EYEBROW_STR, 'mono', EYEBROW, headBox.x, safe.y + EYEBROW, { tracking: 0.14, fill: MEASURE }));
+  drawText(textPath(EYEBROW_STR, 'mono', EYEBROW, headBox.x, titleTop - PX(0.16), { tracking: 0.14, fill: MEASURE }));
 }
 titleLines.forEach((ln, i) => {
   const y = titleTop + TITLE + i * TITLE * LEAD;
@@ -243,18 +263,35 @@ titleLines.forEach((ln, i) => {
   else drawText(textPath(ln, 'italic', TITLE, headBox.x, y, { fill: INK }));
 });
 
-// Legend: swatch, name, length.
-const legRows = mode === 'stacked' ? Math.ceil(items.length / 3) : items.length;
-const perRow = mode === 'stacked' ? Math.ceil(items.length / legRows) : 1;
-painted.forEach((d, i) => {
-  const row = Math.floor(i / perRow), col = i % perRow;
-  const cw = (mode === 'stacked' ? safe.w : headBox.w) / perRow;
-  const x = (mode === 'stacked' ? safe.x : headBox.x) + col * cw;
-  const y = (mode === 'stacked' ? legendTop : legendTop + PX(0.2)) + row * LEG * 1.9;
-  out.push(`<rect x="${x.toFixed(1)}" y="${(y - LEG * 0.72).toFixed(1)}" width="${(LEG * 1.5).toFixed(1)}" height="${(LEG * 0.78).toFixed(1)}" rx="${PX(0.02).toFixed(1)}" fill="${d.fill}" fill-opacity="${d.opacity}" stroke="${d.stroke}" stroke-width="${PX(0.005).toFixed(1)}"/>`);
-  const nx = x + LEG * 2;
-  drawText(textPath(d.it.label, 'italic', LEG, nx, y, { fill: INK }));
-  drawText(textPath(`${d.it.lengthM} m`, 'mono', LEG * 0.82, nx + measure(d.it.label, 'italic', LEG) + LEG * 0.6, y, { fill: SLATE }));
+// Legend: swatch, name, length. Entries are measured and packed, then each row is centred — dividing
+// the sheet into equal columns instead scattered four short names across 31 inches with holes between
+// them, which looked like a layout failure rather than a key.
+const GAPL = LEG * 1.8;
+const entries = painted.map((d) => {
+  const nameW = measure(d.it.label, 'italic', LEG);
+  const lenS = `${d.it.lengthM} m`;
+  const lenW = measure(lenS, 'mono', LEG * 0.82);
+  return { d, lenS, nameW, lenW, w: LEG * 2 + nameW + LEG * 0.6 + lenW };
+});
+const legBoxW = mode === 'stacked' ? safe.w : headBox.w;
+const legRowsOut = [[]];
+for (const e of entries) {
+  const row = legRowsOut[legRowsOut.length - 1];
+  const used = row.reduce((n, r) => n + r.w, 0) + GAPL * row.length;
+  if (row.length && used + e.w > legBoxW) legRowsOut.push([e]);
+  else row.push(e);
+}
+legRowsOut.forEach((row, ri) => {
+  const rowW = row.reduce((n, e) => n + e.w, 0) + GAPL * (row.length - 1);
+  let x = (mode === 'stacked' ? safe.x + (safe.w - rowW) / 2 : headBox.x);
+  const y = (mode === 'stacked' ? legendTop : legendTop + PX(0.2)) + ri * LEG * 1.9;
+  for (const e of row) {
+    out.push(`<rect x="${x.toFixed(1)}" y="${(y - LEG * 0.72).toFixed(1)}" width="${(LEG * 1.5).toFixed(1)}" height="${(LEG * 0.78).toFixed(1)}" rx="${PX(0.02).toFixed(1)}" fill="${e.d.fill}" fill-opacity="${e.d.opacity}" stroke="${e.d.stroke}" stroke-width="${PX(0.005).toFixed(1)}"/>`);
+    const nx = x + LEG * 2;
+    drawText(textPath(e.d.it.label, 'italic', LEG, nx, y, { fill: INK }));
+    drawText(textPath(e.lenS, 'mono', LEG * 0.82, nx + e.nameW + LEG * 0.6, y, { fill: SLATE }));
+    x += e.w + GAPL;
+  }
 });
 
 // Credit — CLAUDE.md §3, on the artwork because a printed sheet leaves the site for good.
@@ -272,8 +309,25 @@ writeFileSync(outSvg, svg);
 console.log(`selection: ${items.length} animals, widest ${widestM} m, composition ${compAspect.toFixed(2)}:1 -> ${mode} layout`);
 console.log(`trim ${TW_IN}x${TH_IN} in @ ${DPI}dpi -> ${W}x${H}px  ->  ${outSvg}`);
 
+console.log(`silhouettes: ${usingPrint ? 'PRINT fidelity' : 'web (simplified)'}`);
+
 const png = arg('png', null);
 if (png) {
-  await sharp(Buffer.from(svg)).resize({ width: 1100 }).png().toFile(png);
+  await sharp(Buffer.from(svg), { limitInputPixels: false }).resize({ width: 1600 }).png().toFile(png);
   console.log(`preview -> ${png}`);
+}
+
+// Full-resolution raster for the printer. POD services universally accept a 300 dpi sRGB PNG, and it
+// is what a sample order needs; a vector PDF is nicer where the service takes one, and comes later.
+const printOut = arg('printpng', null);
+if (printOut) {
+  await sharp(Buffer.from(svg), { limitInputPixels: false })
+    // Flattened onto white: the sheet is opaque anyway, and an alpha channel in a file headed for a
+    // print RIP is a needless question for it to answer.
+    .flatten({ background: PAPER })
+    .png({ compressionLevel: 9 })
+    .withMetadata({ density: DPI })
+    .toFile(printOut);
+  const { size } = await sharp(printOut).metadata().then(async () => ({ size: (await import('node:fs')).statSync(printOut).size }));
+  console.log(`PRINT ${W}x${H}px @ ${DPI}dpi (${TW_IN}x${TH_IN} in, bleed ${BLEED_IN} in) -> ${printOut}  ${(size / 1e6).toFixed(1)} MB`);
 }

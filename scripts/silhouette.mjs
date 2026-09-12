@@ -17,10 +17,18 @@
  * re-flagging `overlay` specimens:  node scripts/silhouette.mjs
  */
 import sharp from 'sharp';
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 
-const TRACE_WIDTH = 1000; // downscale target — plenty for a simplified outline
+// PRINT=1 switches this to a print pass: traced near source resolution with a much tighter
+// tolerance, written to data/print-silhouettes.json and NEVER shipped to the browser.
+//
+// The web paths are simplified because /compare/ inlines all 279 of them, and that trade is correct
+// for a page. It is wrong for a poster: at 18 inches the median outline's straight segments run a
+// third of an inch and a sauropod's back reads as a visible polygon. This pass puts them near
+// 0.01 inch instead, at a payload nobody downloads.
+const PRINT = process.env.PRINT === '1';
+const TRACE_WIDTH = PRINT ? 3000 : 1000; // downscale target — plenty for a simplified outline
 
 // Finer trace for shapes whose READ depends on small features. A T. rex hand spans ~7 px at the
 // default 1000, so the fingers are already mush by the time RDP sees them and the trace comes out a
@@ -34,13 +42,13 @@ const TRACE_WIDTH = 1000; // downscale target — plenty for a simplified outlin
 // Note it is RESOLUTION that buys this, not a looser tolerance: at matched point counts, tracing at
 // 2400/eps 1.4 puts 22 points in the hand where 1000/eps 0.8 puts 16. A smaller eps just scatters
 // points along smooth flanks; more resolution lets RDP spend them where the curvature actually is.
-const DETAIL_WIDTH = 2400;
+const DETAIL_WIDTH = PRINT ? 3000 : 2400;
 const DETAIL_PATTERNS = [/^tyrannosaurus-rex/i];
 const traceWidthFor = (file) =>
   DETAIL_PATTERNS.some((re) => re.test(basename(file))) ? DETAIL_WIDTH : TRACE_WIDTH;
 const BLACK = 128; // luminance threshold (0–255) below which a pixel is "flesh"
 const CLOSE = 6; // morphological-close radius (px) — seals mouth/rib gaps before fill
-const RDP_EPS = 1.4; // simplify tolerance in downscaled px
+const RDP_EPS = PRINT ? 0.35 : 1.4; // simplify tolerance in downscaled px
 // Floor for what counts as an intentional hole rather than a tracing speck, in traced pixels.
 //
 // This was a share of the canvas (0.0025, so ~1000-1500 px), which silently dropped real anatomy: the
@@ -551,7 +559,7 @@ const out = {};
 // PNG must never take the deploy down. Each trace is wrapped: on failure we log it loudly, reuse the
 // geometry already committed in silhouettes.json when we have it, and otherwise skip that one entry.
 // Failures are summarised at the end so they're visible in the build log.
-const PREV_PATH = 'src/data/silhouettes.json';
+const PREV_PATH = PRINT ? 'data/print-silhouettes.json' : 'src/data/silhouettes.json';
 const prev = existsSync(PREV_PATH) ? JSON.parse(readFileSync(PREV_PATH, 'utf8')) : {};
 const failures = [];
 
@@ -899,7 +907,7 @@ const humanFile = join(SIL_DIR, 'Humans.png');
 if (existsSync(humanFile)) {
   try {
     const human = await traceHuman(humanFile);
-    writeFileSync('src/data/human.json', JSON.stringify(human, null, 2));
+    if (!PRINT) writeFileSync('src/data/human.json', JSON.stringify(human, null, 2));
     console.log(`human: bbox ${human.w}x${human.h} (ar ${(human.w / human.h).toFixed(2)}), ${human.figures} figures`);
   } catch (err) {
     // Keep the committed human.json rather than failing the build.
@@ -908,7 +916,8 @@ if (existsSync(humanFile)) {
   }
 }
 
-writeFileSync('src/data/silhouettes.json', JSON.stringify(out, null, 2));
+if (PRINT && !existsSync('data')) mkdirSync('data');
+writeFileSync(PREV_PATH, JSON.stringify(out, null, 2));
 console.log(`\nWrote src/data/silhouettes.json (${Object.values(out).flat().length} silhouettes across ${Object.keys(out).length} groups)`);
 
 // Loud, but non-fatal: the build continues so one bad PNG can't block a deploy.
