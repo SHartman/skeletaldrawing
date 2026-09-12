@@ -20,3 +20,4 @@ npm-debug.log*
 # OS cruft
 .DS_Store
 Thumbs.db
+.fontcache/
