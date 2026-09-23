@@ -106,10 +106,34 @@ const items = ids.map((i) => byId[i]).filter(Boolean).sort((a, b) => b.lengthM -
 if (!items.length) { console.error('no valid ids; e.g. --ids brachiosaurus-altithorax,tyrannosaurus-rex'); process.exit(1); }
 
 // ---- trim ----
+// --px takes Prodigi's OWN figure for the SKU, from printAreaSizes.default in
+// GET /v4.0/products/{sku}. Guessing 300 dpi plus a bleed of my choosing produced a file that was
+// internally perfect and still printed soft, because the number that governs the print is theirs,
+// not mine. Give it the spec and the geometry follows; --dpi remains for offline drafts.
 const [TW_IN, TH_IN] = (arg('trim', '24x18')).split('x').map(Number);
-const DPI = 300, BLEED_IN = 0.125, MARGIN_IN = 1.1;
+const BLEED_IN = Number(arg('bleed', '0.125'));
+const MARGIN_IN = Number(arg('margin', '1.1'));
+const pxSpec = arg('px', null);
+let DPI = Number(arg('dpi', '300'));
+let W, H;
+if (pxSpec) {
+  const [pw, ph] = pxSpec.split(/[x×]/i).map(Number);
+  DPI = pw / (TW_IN + BLEED_IN * 2);
+  W = pw;
+  H = ph;
+  const impliedH = Math.round(DPI * (TH_IN + BLEED_IN * 2));
+  const off = Math.abs(impliedH - ph) / ph * 100;
+  if (off > 0.5)
+    console.warn(
+      `!! aspect mismatch: their print area is ${pw}x${ph} (${(pw / ph).toFixed(4)}:1) but ${TW_IN}x${TH_IN}` +
+      ` plus ${BLEED_IN}in bleed is ${(pw / impliedH).toFixed(4)}:1 — off by ${off.toFixed(1)}%.\n` +
+      `   Whatever 'sizing' does with that, it crops or letterboxes. Fix the trim or the bleed, don't ship it.`,
+    );
+} else {
+  W = Math.round(DPI * (TW_IN + BLEED_IN * 2));
+  H = Math.round(DPI * (TH_IN + BLEED_IN * 2));
+}
 const PX = (i) => i * DPI;
-const W = PX(TW_IN + BLEED_IN * 2), H = PX(TH_IN + BLEED_IN * 2);
 const safe = { x: PX(BLEED_IN + MARGIN_IN), y: PX(BLEED_IN + MARGIN_IN), w: PX(TW_IN - MARGIN_IN * 2), h: PX(TH_IN - MARGIN_IN * 2) };
 
 // ---- palette (design tokens, Graphite) ----
@@ -307,7 +331,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" 
 const outSvg = arg('out', 'poster.svg');
 writeFileSync(outSvg, svg);
 console.log(`selection: ${items.length} animals, widest ${widestM} m, composition ${compAspect.toFixed(2)}:1 -> ${mode} layout`);
-console.log(`trim ${TW_IN}x${TH_IN} in @ ${DPI}dpi -> ${W}x${H}px  ->  ${outSvg}`);
+console.log(`trim ${TW_IN}x${TH_IN} in + ${BLEED_IN}in bleed -> ${W}x${H}px @ ${DPI.toFixed(1)} dpi${pxSpec ? " (from their spec)" : " (assumed)"}  ->  ${outSvg}`);
 
 console.log(`silhouettes: ${usingPrint ? 'PRINT fidelity' : 'web (simplified)'}`);
 
