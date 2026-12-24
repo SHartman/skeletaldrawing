@@ -170,7 +170,7 @@ const drawText = (t) => path(t.d, t.fill);
 // is sized for a reader's eye rather than for the composition. Hence different exponents against a
 // 24in reference, and a floor on the credit so it never drops below legible however small the trim.
 const k = TW_IN / 24;
-const EYEBROW = PX(0.14 * k ** 0.35), TITLE = PX(0.6 * k ** 0.8), LEG = PX(0.3 * k ** 0.45);
+const TITLE = PX(0.6 * k ** 0.8), LEG = PX(0.3 * k ** 0.45);
 const CREDIT = PX(Math.max(0.12, 0.14 * k ** 0.3)), TICK = PX(0.1 * k ** 0.4);
 const LEAD = 1.3;
 
@@ -180,7 +180,6 @@ const titleStr = items.length > 1
   : `${items[0].label}`;
 // PROTOTYPE simplification: the whole name is set in italic. The real build should reuse the compare
 // page's splitName, which keeps nicknames and catalog numbers roman inside a label.
-const EYEBROW_STR = 'SKELETAL DRAWING · SIZE COMPARISON';
 
 // Wrap the title BEFORE sizing the plate — the head block's height depends on how many lines it
 // takes, and computing the plate first left a two-line title running underneath the artwork.
@@ -200,9 +199,9 @@ const titleLines = wrapTo(titleStr, headW);
 // ---- work out the plate box ----
 let plate, titleTop, legendTop, colX;
 if (mode === 'stacked') {
-  const head = EYEBROW + PX(0.26) + TITLE * LEAD * titleLines.length;
+  const head = PX(0.26) + TITLE * LEAD * titleLines.length;
   const foot = LEG * LEAD * Math.ceil(items.length / 3) + PX(0.5) + CREDIT * 2;
-  titleTop = safe.y + EYEBROW + PX(0.3);
+  titleTop = safe.y + PX(0.3);
   const availH = safe.h - head - foot - PX(0.7);
   let pw = safe.w, ph = pw / compAspect;
   if (ph > availH) { ph = availH; pw = ph * compAspect; }
@@ -222,7 +221,7 @@ if (mode === 'stacked') {
   let pw = pw0, ph = pw / compAspect;
   if (ph > safe.h - PX(0.6)) { ph = safe.h - PX(0.6); pw = ph * compAspect; }
   plate = { x: safe.x, y: safe.y + (safe.h - ph) / 2, w: pw, h: ph };
-  titleTop = safe.y + EYEBROW + PX(0.3);
+  titleTop = safe.y + PX(0.3);
   legendTop = titleTop + TITLE * LEAD * 2.2;
 }
 
@@ -278,13 +277,8 @@ if (showHuman) {
 const centreIn = (t, boxX, boxW, y) => drawText({ ...textPath(t.str, t.font, t.size, boxX + (boxW - measure(t.str, t.font, t.size, t.tracking || 0)) / 2, y, { tracking: t.tracking, fill: t.fill }) });
 const headBox = mode === 'stacked' ? { x: safe.x, w: safe.w } : { x: colX, w: safe.w * 0.34 };
 
-// The eyebrow rides with the title rather than pinning to the top of the sheet — left up there it
-// read as a stray header floating above an unrelated block once the content was centred.
-if (mode === 'stacked') {
-  centreIn({ str: EYEBROW_STR, font: 'mono', size: EYEBROW, tracking: 0.22, fill: MEASURE }, headBox.x, headBox.w, titleTop - PX(0.16));
-} else {
-  drawText(textPath(EYEBROW_STR, 'mono', EYEBROW, headBox.x, titleTop - PX(0.16), { tracking: 0.14, fill: MEASURE }));
-}
+// No eyebrow. It was the only thing in the top band, it duplicated what the credit already says,
+// and the title is a stronger opening without a label above it.
 titleLines.forEach((ln, i) => {
   const y = titleTop + TITLE + i * TITLE * LEAD;
   if (mode === 'stacked') centreIn({ str: ln, font: 'italic', size: TITLE, fill: INK }, headBox.x, headBox.w, y);
