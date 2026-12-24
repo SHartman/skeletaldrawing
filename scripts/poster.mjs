@@ -155,8 +155,12 @@ const compAspect = compM / tallestM;
 const CUTOFF = 2.4;
 const mode = compAspect >= CUTOFF ? 'stacked' : 'column';
 
+// A display list rather than SVG strings, so the same composition can be written as either an SVG
+// (to look at) or a PDF (to print). Prodigi resamples and centre-crops raster assets to fit the
+// product, but takes a PDF "exactly at the size they are received" — so the PDF is the one that
+// actually prints what was designed, and being vector it has no resolution to fall short.
 const out = [];
-const path = (d, fill, opts = '') => out.push(`<path d="${d}" fill="${fill}"${opts}/>`);
+const path = (d, fill) => out.push({ op: 'path', d, fill });
 const drawText = (t) => path(t.d, t.fill);
 
 // ---- furniture sizes ----
@@ -254,20 +258,20 @@ const pow10 = 10 ** Math.floor(Math.log10(rawStep));
 const majorEvery = (rawStep / pow10 < 1.5 ? 1 : rawStep / pow10 < 3 ? 2 : rawStep / pow10 < 7 ? 5 : 10) * pow10;
 const humanW = showHuman ? 1.8 * PXM * (human.w / human.h) : 0;
 const humanX = guideX + PXM * 0.6;
-out.push(`<line x1="${plate.x.toFixed(1)}" y1="${groundY.toFixed(1)}" x2="${(showHuman ? humanX + humanW : guideX).toFixed(1)}" y2="${groundY.toFixed(1)}" stroke="${INK}" stroke-width="${PX(0.012).toFixed(1)}"/>`);
+out.push({ op: 'line', x1: plate.x, y1: groundY, x2: showHuman ? humanX + humanW : guideX, y2: groundY, stroke: INK, strokeWidth: PX(0.012) });
 for (let i = 0; i <= marks; i++) {
   const x = guideX - i * unitPx, major = i % majorEvery === 0;
-  out.push(`<line x1="${x.toFixed(1)}" y1="${groundY.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(groundY + (major ? TICK : TICK * 0.5)).toFixed(1)}" stroke="${major ? INK : SLATE}" stroke-width="${PX(0.008).toFixed(1)}"/>`);
+  out.push({ op: 'line', x1: x, y1: groundY, x2: x, y2: groundY + (major ? TICK : TICK * 0.5), stroke: major ? INK : SLATE, strokeWidth: PX(0.008) });
   if (major && i) { const t = textPath(String(i), 'mono', CREDIT, 0, 0, { fill: MEASURE }); drawText(textPath(String(i), 'mono', CREDIT, x - t.width / 2, groundY + TICK + CREDIT * 1.1, { fill: MEASURE })); }
 }
 drawText(textPath('METERS', 'mono', CREDIT, guideX - marks * unitPx, groundY + TICK + CREDIT * 2.6, { tracking: 0.12, fill: MEASURE }));
 
 painted.forEach((d) => {
-  out.push(`<path d="${d.it.path}" transform="translate(${(guideX - d.sw).toFixed(1)} ${(groundY - d.sh).toFixed(1)}) scale(${d.s.toFixed(5)})" fill="${d.fill}" fill-opacity="${d.opacity}" fill-rule="evenodd" stroke="${d.stroke}" stroke-width="${(PX(0.006) / d.s).toFixed(2)}"/>`);
+  out.push({ op: 'path', d: d.it.path, tx: guideX - d.sw, ty: groundY - d.sh, s: d.s, fill: d.fill, fillOpacity: d.opacity, evenOdd: true, stroke: d.stroke, strokeWidth: PX(0.006) / d.s });
 });
 if (showHuman) {
   const hs = (1.8 * PXM) / human.h;
-  out.push(`<path d="${human.path}" transform="translate(${humanX.toFixed(1)} ${(groundY - 1.8 * PXM).toFixed(1)}) scale(${hs.toFixed(5)})" fill="${SLATE}"/>`);
+  out.push({ op: 'path', d: human.path, tx: humanX, ty: groundY - 1.8 * PXM, s: hs, fill: SLATE });
 }
 
 // ---- furniture ----
@@ -310,7 +314,7 @@ legRowsOut.forEach((row, ri) => {
   let x = (mode === 'stacked' ? safe.x + (safe.w - rowW) / 2 : headBox.x);
   const y = (mode === 'stacked' ? legendTop : legendTop + PX(0.2)) + ri * LEG * 1.9;
   for (const e of row) {
-    out.push(`<rect x="${x.toFixed(1)}" y="${(y - LEG * 0.72).toFixed(1)}" width="${(LEG * 1.5).toFixed(1)}" height="${(LEG * 0.78).toFixed(1)}" rx="${PX(0.02).toFixed(1)}" fill="${e.d.fill}" fill-opacity="${e.d.opacity}" stroke="${e.d.stroke}" stroke-width="${PX(0.005).toFixed(1)}"/>`);
+    out.push({ op: 'rect', x, y: y - LEG * 0.72, w: LEG * 1.5, h: LEG * 0.78, rx: PX(0.02), fill: e.d.fill, fillOpacity: e.d.opacity, stroke: e.d.stroke, strokeWidth: PX(0.005) });
     const nx = x + LEG * 2;
     drawText(textPath(e.d.it.label, 'italic', LEG, nx, y, { fill: INK }));
     drawText(textPath(e.lenS, 'mono', LEG * 0.82, nx + e.nameW + LEG * 0.6, y, { fill: SLATE }));
@@ -320,13 +324,34 @@ legRowsOut.forEach((row, ri) => {
 
 // Credit — CLAUDE.md §3, on the artwork because a printed sheet leaves the site for good.
 const credY = safe.y + safe.h;
-out.push(`<line x1="${safe.x}" y1="${(credY - CREDIT * 2.4).toFixed(1)}" x2="${(safe.x + safe.w).toFixed(1)}" y2="${(credY - CREDIT * 2.4).toFixed(1)}" stroke="${HAIR}" stroke-width="${PX(0.006).toFixed(1)}"/>`);
+out.push({ op: 'line', x1: safe.x, y1: credY - CREDIT * 2.4, x2: safe.x + safe.w, y2: credY - CREDIT * 2.4, stroke: HAIR, strokeWidth: PX(0.006) });
 drawText(textPath('© SCOTT HARTMAN · SKELETALDRAWING.COM', 'mono', CREDIT, safe.x, credY, { tracking: 0.1, fill: MEASURE }));
 const scaleNote = 'DRAWN TO A COMMON SCALE · HUMAN FIGURE 1.8 M';
 drawText(textPath(scaleNote, 'mono', CREDIT, safe.x + safe.w - measure(scaleNote, 'mono', CREDIT, 0.1), credY, { tracking: 0.1, fill: MEASURE }));
 
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
-  `<rect width="${W}" height="${H}" fill="${PAPER}"/>${out.join('')}</svg>`;
+// The paper itself, first in the list so both backends paint it the same way.
+out.unshift({ op: 'rect', x: 0, y: 0, w: W, h: H, fill: PAPER });
+
+const n1 = (v) => (Math.round(v * 10) / 10);
+const toSvg = (ops) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+  ops
+    .map((o) => {
+      const paint =
+        (o.fill ? ` fill="${o.fill}"` : ' fill="none"') +
+        (o.fillOpacity != null ? ` fill-opacity="${o.fillOpacity}"` : '') +
+        (o.evenOdd ? ' fill-rule="evenodd"' : '') +
+        (o.stroke ? ` stroke="${o.stroke}" stroke-width="${n1(o.strokeWidth ?? 1)}"` : '');
+      if (o.op === 'rect')
+        return `<rect x="${n1(o.x)}" y="${n1(o.y)}" width="${n1(o.w)}" height="${n1(o.h)}"${o.rx ? ` rx="${n1(o.rx)}"` : ''}${paint}/>`;
+      if (o.op === 'line')
+        return `<line x1="${n1(o.x1)}" y1="${n1(o.y1)}" x2="${n1(o.x2)}" y2="${n1(o.y2)}" stroke="${o.stroke}" stroke-width="${n1(o.strokeWidth)}"/>`;
+      const tf = o.tx || o.ty || o.s != null ? ` transform="translate(${n1(o.tx ?? 0)} ${n1(o.ty ?? 0)}) scale(${(o.s ?? 1).toFixed(5)})"` : '';
+      return `<path d="${o.d}"${tf}${paint}/>`;
+    })
+    .join('') +
+  '</svg>';
+const svg = toSvg(out);
 
 const outSvg = arg('out', 'poster.svg');
 writeFileSync(outSvg, svg);
@@ -341,8 +366,20 @@ if (png) {
   console.log(`preview -> ${png}`);
 }
 
-// Full-resolution raster for the printer. POD services universally accept a 300 dpi sRGB PNG, and it
-// is what a sample order needs; a vector PDF is nicer where the service takes one, and comes later.
+// The file to actually print. Prodigi resamples and centre-crops raster assets to fit the product —
+// "by default we will crop your image centrally" — but states that "PDF files are processed exactly
+// at the size they are received". So the PDF goes through untouched at a stated physical size, and
+// as vector art it has no resolution to come up short. The first sample was a 300 dpi PNG and came
+// back soft with a line of type trimmed off; both are symptoms of that resize-and-crop path.
+const pdfOut = arg('pdf', null);
+if (pdfOut) {
+  const { buildPdf } = await import('./minipdf.mjs');
+  const { buffer, widthIn, heightIn } = buildPdf({ ops: out, widthPx: W, heightPx: H, dpi: DPI, bleedIn: BLEED_IN });
+  writeFileSync(pdfOut, buffer);
+  console.log(`PDF ${widthIn.toFixed(3)} x ${heightIn.toFixed(3)} in (vector, ${out.length} objects) -> ${pdfOut}  ${(buffer.length / 1e6).toFixed(2)} MB`);
+}
+
+// Raster alternative, kept for services that will not take a PDF.
 const printOut = arg('printpng', null);
 if (printOut) {
   await sharp(Buffer.from(svg), { limitInputPixels: false })
